@@ -1,0 +1,112 @@
+# One command:  docker compose up --build
+#   App:         http://localhost:8080        (React + API behind nginx)
+#   phpMyAdmin:  http://localhost:8081        (bound to localhost only)
+#   Optional Node/Postgres variant (Task 5):  docker compose --profile node up --build
+#
+# Every setting below has a local-development default so the stack starts with
+# no setup. Override any of them in a .env file next to this one (see .env.example).
+# Production needs APP_ENV=production and a real JWT_SECRET: the API refuses to
+# start in production with these placeholder values.
+
+name: task-manager
+
+services:
+  db:
+    image: mysql:8.0
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ${DB_NAME:-taskmanager}
+      MYSQL_USER: ${DB_USER:-taskapp}
+      MYSQL_PASSWORD: ${DB_PASSWORD:-taskapp_local_pw}
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-root_local_pw}
+    volumes:
+      - db-data:/var/lib/mysql
+      # Runs 01_schema.sql, 02_seed.sql, 03_rate_limits.sql on first start only.
+      - ./backend/database:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      # TCP ping fails during first-run initialisation, so "healthy" means ready.
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    environment:
+      APP_ENV: ${APP_ENV:-local}
+      APP_DEBUG: "false"
+      DB_HOST: db
+      DB_PORT: "3306"
+      DB_NAME: ${DB_NAME:-taskmanager}
+      DB_USER: ${DB_USER:-taskapp}
+      DB_PASSWORD: ${DB_PASSWORD:-taskapp_local_pw}
+      JWT_SECRET: ${JWT_SECRET:-dev-only-insecure-jwt-secret-change-me-0123456789}
+      ACCESS_TOKEN_TTL: ${ACCESS_TOKEN_TTL:-900}
+      REFRESH_TOKEN_TTL: ${REFRESH_TOKEN_TTL:-604800}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      # Only nginx can reach this container, so its X-Forwarded-For is trustworthy.
+      TRUST_PROXY: "true"
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-claude-haiku-5-5}
+    depends_on:
+      db:
+        condition: service_healthy
+
+  frontend:
+    build: ./frontend
+    restart: unless-stopped
+    ports:
+      - "${APP_PORT:-8080}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+
+  phpmyadmin:
+    image: phpmyadmin:5.2
+    restart: unless-stopped
+    environment:
+      PMA_HOST: db
+    ports:
+      - "127.0.0.1:${PMA_PORT:-8081}:80"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # --- Task 5: Node.js/Express + PostgreSQL variant (opt-in profile) ---------
+  postgres:
+    image: postgres:16-alpine
+    profiles: ["node"]
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: taskmanager
+      POSTGRES_USER: taskapp
+      POSTGRES_PASSWORD: ${PG_PASSWORD:-taskapp_local_pw}
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+      - ./node-service/db:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U taskapp -d taskmanager"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  node-api:
+    build: ./node-service
+    profiles: ["node"]
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgres://taskapp:${PG_PASSWORD:-taskapp_local_pw}@postgres:5432/taskmanager
+      # Same secret as the PHP API, so one login works against both.
+      JWT_SECRET: ${JWT_SECRET:-dev-only-insecure-jwt-secret-change-me-0123456789}
+      PORT: "4000"
+    ports:
+      - "127.0.0.1:4000:4000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  db-data:
+  pg-data:
