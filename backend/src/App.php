@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace App;
 
+use App\Ai\PrioritySuggester;
 use App\Auth\Authenticator;
 use App\Auth\AuthService;
 use App\Auth\Jwt;
 use App\Controllers\AdminController;
+use App\Controllers\AiController;
 use App\Controllers\AuthController;
 use App\Controllers\TaskController;
 use App\Http\HttpException;
@@ -68,6 +70,7 @@ final class App
         $authController = new AuthController($authService, $refreshTtl, $this->config->bool('COOKIE_SECURE'));
         $tasks = new TaskController(new TaskRepository($db), $users, $audit);
         $admin = new AdminController($users, $audit);
+        $ai = new AiController(new PrioritySuggester($this->config->get('ANTHROPIC_API_KEY'), $this->config->get('ANTHROPIC_MODEL', 'claude-haiku-5-5')));
 
         // Middleware: wrap a handler so it only runs for authenticated users (401)
         // or, for $adminOnly, for admins (403).
@@ -102,6 +105,8 @@ final class App
 
         $router->add('GET', '/api/admin/users', $adminOnly($admin->users(...)));
         $router->add('GET', '/api/admin/audit-logs', $adminOnly($admin->auditLogs(...)));
+
+        $router->add('POST', '/api/ai/suggest-priority', $auth($ai->suggestPriority(...)));
 
         return $router;
     }
