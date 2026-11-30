@@ -14,6 +14,12 @@ final class Request
     /** @var array{id:int, name:string, email:string, role:string}|null Set by the auth middleware. */
     public ?array $user = null;
 
+    /** Resolved by App from REMOTE_ADDR, or X-Forwarded-For when TRUST_PROXY is on. */
+    public string $clientIp = '';
+
+    /** True when the original request used HTTPS (directly or via a trusted proxy). */
+    public bool $secure = false;
+
     /**
      * @param array<string, mixed>  $query
      * @param array<string, string> $headers Lower-cased header names.
@@ -26,7 +32,11 @@ final class Request
         private readonly array $headers = [],
         private readonly string $body = '',
         public readonly array $cookies = [],
+        public readonly string $remoteAddr = '127.0.0.1',
+        public readonly bool $https = false,
     ) {
+        $this->clientIp = $remoteAddr;
+        $this->secure = $https;
     }
 
     public static function fromGlobals(): self
@@ -61,6 +71,8 @@ final class Request
             $headers,
             (string) file_get_contents('php://input'),
             $_COOKIE,
+            (string) ($_SERVER['REMOTE_ADDR'] ?? '127.0.0.1'),
+            !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off',
         );
     }
 
@@ -79,11 +91,21 @@ final class Request
         return null;
     }
 
+    public const MAX_BODY_BYTES = 65536;
+
     /** @return array<string, mixed> Decoded JSON object body ([] when empty). */
     public function json(): array
     {
         if (trim($this->body) === '') {
             return [];
+        }
+        if (strlen($this->body) > self::MAX_BODY_BYTES) {
+            throw new HttpException(413, 'Request body is too large.');
+        }
+        // Only accept real JSON requests. A cross-site <form> can send text/plain
+        // without a CORS preflight; requiring application/json blocks that.
+        if (!str_starts_with(strtolower((string) $this->header('content-type')), 'application/json')) {
+            throw new HttpException(415, 'Send the request body as application/json.');
         }
         try {
             $data = json_decode($this->body, true, 32, JSON_THROW_ON_ERROR);

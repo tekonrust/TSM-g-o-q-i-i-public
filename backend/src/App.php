@@ -20,7 +20,10 @@ use App\Repositories\AuditLogRepository;
 use App\Repositories\RefreshTokenRepository;
 use App\Repositories\TaskRepository;
 use App\Repositories\UserRepository;
+use App\Security\RateLimiter;
+use App\Security\SecurityLog;
 use PDO;
+use RuntimeException;
 use Throwable;
 
 /**
@@ -35,9 +38,24 @@ final class App
     {
     }
 
+    /** Sent on every API response (OWASP A02). The API only returns JSON, so the CSP can deny everything. */
+    private const SECURITY_HEADERS = [
+        'X-Content-Type-Options'  => 'nosniff',
+        'X-Frame-Options'         => 'DENY',
+        'Content-Security-Policy' => "default-src 'none'; frame-ancestors 'none'",
+        'Referrer-Policy'         => 'no-referrer',
+        'Cache-Control'           => 'no-store',
+    ];
+
+    /** Values from .env.example / docker-compose that must never reach production. */
+    private const PLACEHOLDER_SECRET_MARKERS = ['change-me', 'dev-only', 'local-dev'];
+
     public function handle(Request $request): Response
     {
+        $this->resolveClientContext($request);
+
         try {
+            $this->assertSafeConfiguration();
             $response = $request->method === 'OPTIONS'
                 ? Response::noContent()
                 : $this->router()->dispatch($request);
@@ -47,13 +65,71 @@ final class App
                 $error['fields'] = $e->fields;
             }
             $response = Response::json(['error' => $error], $e->status);
+            if ($e->retryAfter !== null) {
+                $response = $response->withHeader('Retry-After', (string) $e->retryAfter);
+            }
         } catch (Throwable $e) {
+            // Fail closed with a generic message; details go to the server log only (OWASP A10).
             error_log((string) $e);
-            $message = $this->config->bool('APP_DEBUG') ? $e->getMessage() : 'Something went wrong on the server.';
+            $message = $this->debug() ? $e->getMessage() : 'Something went wrong on the server.';
             $response = Response::json(['error' => ['message' => $message]], 500);
         }
 
+        foreach (self::SECURITY_HEADERS as $name => $value) {
+            $response = $response->withHeader($name, $value);
+        }
+
         return $this->withCors($request, $response);
+    }
+
+    private function isProduction(): bool
+    {
+        return $this->config->get('APP_ENV', 'production') === 'production';
+    }
+
+    /** Debug output is never allowed in production, whatever APP_DEBUG says. */
+    private function debug(): bool
+    {
+        return !$this->isProduction() && $this->config->bool('APP_DEBUG');
+    }
+
+    /** Refuse to serve production traffic with an example/placeholder JWT secret. */
+    private function assertSafeConfiguration(): void
+    {
+        if (!$this->isProduction()) {
+            return;
+        }
+        $secret = strtolower($this->config->get('JWT_SECRET', ''));
+        foreach (self::PLACEHOLDER_SECRET_MARKERS as $marker) {
+            if (str_contains($secret, $marker)) {
+                throw new RuntimeException('JWT_SECRET is a placeholder value. Set a random secret before running in production.');
+            }
+        }
+    }
+
+    /**
+     * Behind a reverse proxy (nginx in Docker, a cloud load balancer) REMOTE_ADDR
+     * is the proxy. Only when TRUST_PROXY=true do we read the forwarded headers,
+     * otherwise any client could spoof its IP and dodge rate limits. nginx
+     * appends the real peer address, so the right-most X-Forwarded-For entry is
+     * the one the proxy saw.
+     */
+    private function resolveClientContext(Request $request): void
+    {
+        if (!$this->config->bool('TRUST_PROXY')) {
+            return;
+        }
+        $forwardedFor = $request->header('x-forwarded-for');
+        if ($forwardedFor !== null) {
+            $hops = array_map('trim', explode(',', $forwardedFor));
+            $ip = end($hops);
+            if (filter_var($ip, FILTER_VALIDATE_IP) !== false) {
+                $request->clientIp = $ip;
+            }
+        }
+        if (strtolower((string) $request->header('x-forwarded-proto')) === 'https') {
+            $request->secure = true;
+        }
     }
 
     private function router(): Router
@@ -64,13 +140,14 @@ final class App
         $jwt = new Jwt($this->config->require('JWT_SECRET'));
         $refreshTtl = $this->config->int('REFRESH_TOKEN_TTL', 604800);
 
-        $authService = new AuthService($users, new RefreshTokenRepository($db), $jwt, $this->config->int('ACCESS_TOKEN_TTL', 900), $refreshTtl);
+        $limiter = new RateLimiter($db);
+        $authService = new AuthService($users, new RefreshTokenRepository($db), $jwt, $this->config->int('ACCESS_TOKEN_TTL', 900), $refreshTtl, $limiter);
         $authenticator = new Authenticator($jwt, $users);
 
         $authController = new AuthController($authService, $refreshTtl, $this->config->bool('COOKIE_SECURE'));
         $tasks = new TaskController(new TaskRepository($db), $users, $audit);
         $admin = new AdminController($users, $audit);
-        $ai = new AiController(new PrioritySuggester($this->config->get('ANTHROPIC_API_KEY'), $this->config->get('ANTHROPIC_MODEL', 'claude-haiku-5-5')));
+        $ai = new AiController(new PrioritySuggester($this->config->get('ANTHROPIC_API_KEY'), $this->config->get('ANTHROPIC_MODEL', 'claude-haiku-5-5')), $limiter);
 
         // Middleware: wrap a handler so it only runs for authenticated users (401)
         // or, for $adminOnly, for admins (403).
@@ -81,6 +158,7 @@ final class App
         };
         $adminOnly = static fn (callable $handler): callable => $auth(static function (Request $r) use ($handler): Response {
             if ($r->user['role'] !== 'admin') {
+                SecurityLog::event('access_denied', ['user_id' => $r->user['id'], 'path' => $r->path, 'ip' => $r->clientIp]);
                 throw HttpException::forbidden('Admins only.');
             }
 

@@ -8,6 +8,18 @@ export function createApp({ pool, jwtSecret }) {
   const app = express();
   app.disable('x-powered-by');
 
+  // Same response hardening as the PHP API (OWASP A02).
+  app.use((_req, res, next) => {
+    res.set({
+      'X-Content-Type-Options': 'nosniff',
+      'X-Frame-Options': 'DENY',
+      'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'",
+      'Referrer-Policy': 'no-referrer',
+      'Cache-Control': 'no-store',
+    });
+    next();
+  });
+
   app.get('/api/health', async (_req, res, next) => {
     try {
       await pool.query('SELECT 1');

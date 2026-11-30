@@ -10,6 +10,7 @@ use App\Http\Response;
 use App\Repositories\AuditLogRepository;
 use App\Repositories\TaskRepository;
 use App\Repositories\UserRepository;
+use App\Security\SecurityLog;
 use App\Validation\TaskValidator;
 
 /**
@@ -109,6 +110,7 @@ final class TaskController
             throw HttpException::notFound('Task not found.');
         }
         if (!self::isAdmin($request->user) && $task['user_id'] !== $request->user['id']) {
+            SecurityLog::event('access_denied', ['user_id' => $request->user['id'], 'task_id' => $task['id'], 'ip' => $request->clientIp]);
             throw HttpException::forbidden('You can only access your own tasks.');
         }
 

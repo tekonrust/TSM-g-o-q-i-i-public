@@ -10,8 +10,12 @@ use RuntimeException;
 final class HttpException extends RuntimeException
 {
     /** @param array<string, string> $fields Field-level validation messages. */
-    public function __construct(public readonly int $status, string $message, public readonly array $fields = [])
-    {
+    public function __construct(
+        public readonly int $status,
+        string $message,
+        public readonly array $fields = [],
+        public readonly ?int $retryAfter = null,
+    ) {
         parent::__construct($message, $status);
     }
 
@@ -38,6 +42,11 @@ final class HttpException extends RuntimeException
     public static function conflict(string $message): self
     {
         return new self(409, $message);
+    }
+
+    public static function tooManyRequests(string $message, int $retryAfter): self
+    {
+        return new self(429, $message, [], $retryAfter);
     }
 
     /** @param array<string, string> $fields */
