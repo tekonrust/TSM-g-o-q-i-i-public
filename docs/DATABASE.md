@@ -81,7 +81,7 @@ Deliberately **not** indexed: `due_date` and `priority`, because no query filter
 
 ## The queries and their plans
 
-Measured on 502 users and 100,004 tasks generated with `php backend/bin/seed-demo-data.php 500 200`, after `ANALYZE TABLE`. Times are from `EXPLAIN ANALYZE` on the sandbox machine, so treat them as relative, not absolute.
+Measured on 502 users and 100,004 tasks generated with `php backend/bin/seed-demo-data.php 500 200`, after `ANALYZE TABLE`. Times are from `EXPLAIN ANALYZE` on a development machine, so treat them as relative, not absolute.
 
 ### Query 1: a user's tasks by status (the main list for regular users)
 
