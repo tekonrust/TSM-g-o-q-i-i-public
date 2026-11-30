@@ -1,18 +1,51 @@
-# Weekly update PRs for every dependency ecosystem in the repo (supply chain, OWASP A03).
+# Weekly dependency updates (supply chain, OWASP A03).
+# Minor and patch updates arrive as one grouped PR per area; major versions
+# (React 19, Express 5, new Node/PHP majors) change behaviour, so they are
+# upgraded deliberately by hand rather than by bot.
 version: 2
 updates:
   - package-ecosystem: npm
     directory: /frontend
     schedule: { interval: weekly }
+    open-pull-requests-limit: 1
+    groups:
+      frontend-minor-and-patch: { update-types: [minor, patch] }
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: npm
     directory: /node-service
     schedule: { interval: weekly }
+    open-pull-requests-limit: 1
+    groups:
+      node-service-minor-and-patch: { update-types: [minor, patch] }
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: composer
     directory: /backend
     schedule: { interval: weekly }
+    open-pull-requests-limit: 1
+    groups:
+      backend-minor-and-patch: { update-types: [minor, patch] }
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: docker
     directories: [/backend, /frontend, /node-service]
     schedule: { interval: weekly }
+    open-pull-requests-limit: 1
+    groups:
+      base-images: { patterns: ["*"] }
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: weekly }
+    open-pull-requests-limit: 1
+    groups:
+      actions: { patterns: ["*"] }
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
