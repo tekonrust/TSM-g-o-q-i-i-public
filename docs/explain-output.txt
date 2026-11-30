@@ -1,0 +1,114 @@
+# Raw EXPLAIN output
+# Generated 2026-11-30 on MySQL 8.0.46-0ubuntu0.24.04.5 with 502 users / 100,004 tasks
+# (backend/bin/seed-demo-data.php 500 200). Re-run: mysql taskmanager_bench < this-file's queries.
+
+
+-- Q1 user's tasks by status
+mysql> EXPLAIN SELECT t.id, t.user_id, t.title, t.description, t.status, t.priority, t.due_date, t.created_at, t.updated_at, u.name AS owner_name, u.email AS owner_email FROM tasks t JOIN users u ON u.id = t.user_id WHERE t.user_id = 42 AND t.status = 'todo' ORDER BY t.id DESC LIMIT 10 OFFSET 0;
+id	select_type	table	partitions	type	possible_keys	key	key_len	ref	rows	filtered	Extra
+1	SIMPLE	u	NULL	const	PRIMARY	PRIMARY	4	const	1	100.00	NULL
+1	SIMPLE	t	NULL	ref	idx_tasks_user_status,idx_tasks_status	idx_tasks_user_status	5	const,const	63	100.00	Backward index scan
+mysql> EXPLAIN ANALYZE SELECT t.id, t.title, u.name FROM tasks t JOIN users u ON u.id = t.user_id WHERE t.user_id = 42 AND t.status = 'todo' ORDER BY t.id DESC LIMIT 10;
+EXPLAIN
+-> Limit: 10 row(s)  (cost=22.1 rows=10) (actual time=0.0254..0.0401 rows=10 loops=1)
+    -> Index lookup on t using idx_tasks_user_status (user_id=42, status='todo') (reverse)  (cost=22.1 rows=63) (actual time=0.0248..0.039 rows=10 loops=1)
+
+mysql> EXPLAIN SELECT COUNT(*) FROM tasks t WHERE t.user_id = 42 AND t.status = 'todo';
+id	select_type	table	partitions	type	possible_keys	key	key_len	ref	rows	filtered	Extra
+1	SIMPLE	t	NULL	ref	idx_tasks_user_status,idx_tasks_status	idx_tasks_user_status	5	const,const	63	100.00	Using index
+
+-- Q1 without index
+mysql> EXPLAIN ANALYZE SELECT t.id, t.title, u.name FROM tasks t IGNORE INDEX (idx_tasks_user_status) JOIN users u ON u.id = t.user_id WHERE t.user_id = 42 AND t.status = 'todo' ORDER BY t.id DESC LIMIT 10;
+EXPLAIN
+-> Limit: 10 row(s)  (cost=515 rows=10) (actual time=33.9..33.9 rows=10 loops=1)
+    -> Filter: (t.user_id = 42)  (cost=515 rows=107) (actual time=33.9..33.9 rows=10 loops=1)
+        -> Index lookup on t using idx_tasks_status (status='todo') (reverse)  (cost=515 rows=49754) (actual time=0.19..32.8 rows=30717 loops=1)
+
+
+-- Q1 if sorted by created_at instead of id
+mysql> EXPLAIN SELECT t.id FROM tasks t WHERE t.user_id = 42 AND t.status = 'todo' ORDER BY t.created_at DESC LIMIT 10;
+id	select_type	table	partitions	type	possible_keys	key	key_len	ref	rows	filtered	Extra
+1	SIMPLE	t	NULL	ref	idx_tasks_user_status,idx_tasks_status	idx_tasks_user_status	5	const,const	63	100.00	Using filesort
+
+-- Q1 user, no status filter
+mysql> EXPLAIN SELECT t.id FROM tasks t JOIN users u ON u.id=t.user_id WHERE t.user_id = 42 ORDER BY t.id DESC LIMIT 10;
+id	select_type	table	partitions	type	possible_keys	key	key_len	ref	rows	filtered	Extra
+1	SIMPLE	u	NULL	const	PRIMARY	PRIMARY	4	const	1	100.00	Using index; Using filesort
+1	SIMPLE	t	NULL	ref	idx_tasks_user_status	idx_tasks_user_status	4	const	200	100.00	Using index
+mysql> EXPLAIN ANALYZE SELECT t.id FROM tasks t JOIN users u ON u.id=t.user_id WHERE t.user_id = 42 ORDER BY t.id DESC LIMIT 10;
+EXPLAIN
+-> Limit: 10 row(s)  (cost=20.3 rows=10) (actual time=0.0492..0.05 rows=10 loops=1)
+    -> Sort: t.id DESC, limit input to 10 row(s) per chunk  (cost=20.3 rows=200) (actual time=0.0488..0.0491 rows=10 loops=1)
+        -> Index lookup on t using idx_tasks_user_status (user_id=42)  (cost=20.3 rows=200) (actual time=0.0164..0.0277 rows=200 loops=1)
+
+
+-- Q2 admin, status filter, with owner info
+mysql> EXPLAIN SELECT t.id, t.title, t.status, u.name AS owner_name, u.email AS owner_email FROM tasks t JOIN users u ON u.id = t.user_id WHERE t.status = 'in-progress' ORDER BY t.id DESC LIMIT 10 OFFSET 0;
+id	select_type	table	partitions	type	possible_keys	key	key_len	ref	rows	filtered	Extra
+1	SIMPLE	t	NULL	ref	idx_tasks_user_status,idx_tasks_status	idx_tasks_status	1	const	29876	100.00	Backward index scan
+1	SIMPLE	u	NULL	eq_ref	PRIMARY	PRIMARY	4	taskmanager_bench.t.user_id	1	100.00	NULL
+mysql> EXPLAIN ANALYZE SELECT t.id, t.title, t.status, u.name AS owner_name, u.email AS owner_email FROM tasks t JOIN users u ON u.id = t.user_id WHERE t.status = 'in-progress' ORDER BY t.id DESC LIMIT 10 OFFSET 0;
+EXPLAIN
+-> Limit: 10 row(s)  (cost=13949 rows=10) (actual time=0.242..0.247 rows=10 loops=1)
+    -> Nested loop inner join  (cost=13949 rows=29876) (actual time=0.242..0.246 rows=10 loops=1)
+        -> Index lookup on t using idx_tasks_status (status='in-progress') (reverse)  (cost=3492 rows=29876) (actual time=0.234..0.236 rows=10 loops=1)
+        -> Single-row index lookup on u using PRIMARY (id=t.user_id)  (cost=0.25 rows=1) (actual time=675e-6..699e-6 rows=1 loops=10)
+
+mysql> EXPLAIN ANALYZE SELECT COUNT(*) FROM tasks t WHERE t.status = 'in-progress';
+EXPLAIN
+-> Aggregate: count(0)  (cost=5980 rows=1) (actual time=2.29..2.29 rows=1 loops=1)
+    -> Covering index lookup on t using idx_tasks_status (status='in-progress')  (cost=2992 rows=29876) (actual time=0.0404..1.64 rows=16673 loops=1)
+
+
+-- Q2 deep page
+mysql> EXPLAIN ANALYZE SELECT t.id, u.name FROM tasks t JOIN users u ON u.id = t.user_id WHERE t.status = 'in-progress' ORDER BY t.id DESC LIMIT 10 OFFSET 10000;
+EXPLAIN
+-> Limit/Offset: 10/10000 row(s)  (cost=13949 rows=10) (actual time=14.5..14.5 rows=10 loops=1)
+    -> Nested loop inner join  (cost=13949 rows=29876) (actual time=0.209..14.2 rows=10010 loops=1)
+        -> Index lookup on t using idx_tasks_status (status='in-progress') (reverse)  (cost=3492 rows=29876) (actual time=0.201..11.8 rows=10010 loops=1)
+        -> Single-row index lookup on u using PRIMARY (id=t.user_id)  (cost=0.25 rows=1) (actual time=89.2e-6..111e-6 rows=1 loops=10010)
+
+
+-- Q2 keyset alternative
+mysql> EXPLAIN ANALYZE SELECT t.id, u.name FROM tasks t JOIN users u ON u.id = t.user_id WHERE t.status = 'in-progress' AND t.id < 40000 ORDER BY t.id DESC LIMIT 10;
+EXPLAIN
+-> Limit: 10 row(s)  (cost=5274 rows=10) (actual time=0.274..0.279 rows=10 loops=1)
+    -> Nested loop inner join  (cost=5274 rows=6592) (actual time=0.273..0.278 rows=10 loops=1)
+        -> Index range scan on t using idx_tasks_status over (status = 'in-progress' AND id < 40000) (reverse), with index condition: ((t.`status` = 'in-progress') and (t.id < 40000))  (cost=2967 rows=6592) (actual time=0.266..0.268 rows=10 loops=1)
+        -> Single-row index lookup on u using PRIMARY (id=t.user_id)  (cost=0.25 rows=1) (actual time=693e-6..716e-6 rows=1 loops=10)
+
+
+-- Q2 admin, no filter
+mysql> EXPLAIN SELECT t.id, u.name FROM tasks t JOIN users u ON u.id = t.user_id ORDER BY t.id DESC LIMIT 10;
+id	select_type	table	partitions	type	possible_keys	key	key_len	ref	rows	filtered	Extra
+1	SIMPLE	t	NULL	index	idx_tasks_user_status	PRIMARY	4	NULL	10	100.00	Backward index scan
+1	SIMPLE	u	NULL	eq_ref	PRIMARY	PRIMARY	4	taskmanager_bench.t.user_id	1	100.00	NULL
+
+-- Q3 counts per user
+mysql> EXPLAIN SELECT u.id, u.name, u.email, r.name AS role, COALESCE(c.total,0), COALESCE(c.todo,0), COALESCE(c.in_progress,0), COALESCE(c.done,0) FROM users u JOIN roles r ON r.id = u.role_id LEFT JOIN (SELECT user_id, COUNT(*) AS total, SUM(status='todo') AS todo, SUM(status='in-progress') AS in_progress, SUM(status='done') AS done FROM tasks GROUP BY user_id) c ON c.user_id = u.id ORDER BY u.name, u.id;
+id	select_type	table	partitions	type	possible_keys	key	key_len	ref	rows	filtered	Extra
+1	PRIMARY	r	NULL	index	PRIMARY	uq_roles_name	82	NULL	2	100.00	Using index; Using temporary; Using filesort
+1	PRIMARY	u	NULL	ref	idx_users_role	idx_users_role	1	taskmanager_bench.r.id	251	100.00	NULL
+1	PRIMARY	<derived2>	NULL	ref	<auto_key0>	<auto_key0>	4	taskmanager_bench.u.id	198	100.00	NULL
+2	DERIVED	tasks	NULL	index	idx_tasks_user_status	idx_tasks_user_status	5	NULL	99509	100.00	Using index
+mysql> EXPLAIN ANALYZE SELECT u.id, u.name, u.email, r.name AS role, COALESCE(c.total,0), COALESCE(c.todo,0), COALESCE(c.in_progress,0), COALESCE(c.done,0) FROM users u JOIN roles r ON r.id = u.role_id LEFT JOIN (SELECT user_id, COUNT(*) AS total, SUM(status='todo') AS todo, SUM(status='in-progress') AS in_progress, SUM(status='done') AS done FROM tasks GROUP BY user_id) c ON c.user_id = u.id ORDER BY u.name, u.id;
+EXPLAIN
+-> Sort: u.`name`, u.id  (actual time=29.8..29.8 rows=502 loops=1)
+    -> Stream results  (cost=48330 rows=233932) (actual time=28.3..29.2 rows=502 loops=1)
+        -> Nested loop left join  (cost=48330 rows=233932) (actual time=28.3..29 rows=502 loops=1)
+            -> Nested loop inner join  (cost=59.7 rows=502) (actual time=0.0238..0.426 rows=502 loops=1)
+                -> Covering index scan on r using uq_roles_name  (cost=0.45 rows=2) (actual time=0.0116..0.0148 rows=2 loops=1)
+                -> Index lookup on u using idx_users_role (role_id=r.id)  (cost=17.1 rows=251) (actual time=0.0236..0.192 rows=251 loops=2)
+            -> Index lookup on c using <auto_key0> (user_id=u.id)  (cost=20117..20166 rows=198) (actual time=0.0567..0.0569 rows=1 loops=502)
+                -> Materialize  (cost=20117..20117 rows=466) (actual time=28.3..28.3 rows=502 loops=1)
+                    -> Group aggregate: count(0), sum((tasks.`status` = 'todo')), sum((tasks.`status` = 'in-progress')), sum((tasks.`status` = 'done'))  (cost=20070 rows=466) (actual time=0.0486..28 rows=502 loops=1)
+                        -> Covering index scan on tasks using idx_tasks_user_status  (cost=10119 rows=99509) (actual time=0.0424..12.1 rows=100004 loops=1)
+
+
+-- Q3 without the covering index
+mysql> EXPLAIN ANALYZE SELECT user_id, COUNT(*), SUM(status='todo') FROM tasks IGNORE INDEX (idx_tasks_user_status, idx_tasks_status) GROUP BY user_id;
+EXPLAIN
+-> Table scan on <temporary>  (actual time=37.2..37.2 rows=502 loops=1)
+    -> Aggregate using temporary table  (actual time=37.2..37.2 rows=502 loops=1)
+        -> Table scan on tasks  (cost=10119 rows=99509) (actual time=0.051..16.2 rows=100004 loops=1)
+
