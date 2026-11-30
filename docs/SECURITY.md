@@ -27,7 +27,7 @@ Each fix has a test: `tests/Integration/SecurityApiTest.php` and `tests/Unit/App
 - The role is re-read from the database on each request, so demotions and deleted accounts take effect immediately, not when the token expires.
 - SSRF, which is now part of this category: the only outbound call goes to a fixed API URL. No user-supplied URL is ever fetched.
 
-**A02: Security Misconfiguration.** Hardening headers, a generic 500 response in production, and config read from the environment (nothing baked into images). CORS is off by default and allows only an exact origin match when enabled.
+**A02: Security Misconfiguration.** Hardening headers on the API, and on the app's nginx a strict Content-Security-Policy (`default-src 'self'`, no inline scripts, `frame-ancestors 'none'`), `server_tokens off` and Apache `ServerTokens Prod`. Also: a generic 500 response in production, and config read from the environment (nothing baked into images). CORS is off by default and allows only an exact origin match when enabled.
 
 **A03: Software Supply Chain Failures**
 - Exact version pins with committed lockfiles.
@@ -80,7 +80,6 @@ Each fix has a test: `tests/Integration/SecurityApiTest.php` and `tests/Unit/App
 - **No CAPTCHA or registration rate limit.** Add one before opening sign-up publicly.
 - **Stolen access tokens stay valid up to 15 minutes after logout.** That's the trade-off for stateless JWTs, limited by the short lifetime. A denylist of token IDs would close it, at the cost of a lookup per request.
 - **No MFA and no password reset flow.**
-- **Frontend Content-Security-Policy** belongs on the web server that serves the built React app (nginx in the Docker setup). The Vite dev server isn't a production server.
 - **Google Fonts** is a third-party request; self-host the font to remove it.
 - **`composer.lock`** should be generated with `composer install` and committed, so PHP dev tools are pinned like the npm packages.
 - **Login failure logs include email addresses** (personal data). Set log retention accordingly.
