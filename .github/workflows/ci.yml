@@ -1,0 +1,125 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: PHP API (unit + integration)
+    runs-on: ubuntu-24.04
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_DATABASE: taskmanager
+          MYSQL_USER: taskapp
+          MYSQL_PASSWORD: taskapp_pw
+          MYSQL_ROOT_PASSWORD: root_ci_pw
+        ports: ["3306:3306"]
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -proot_ci_pw"
+          --health-interval=5s --health-timeout=5s --health-retries=20
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      APP_ENV: local
+      DB_HOST: 127.0.0.1
+      DB_PORT: "3306"
+      DB_NAME: taskmanager
+      DB_USER: taskapp
+      DB_PASSWORD: taskapp_pw
+      JWT_SECRET: ci-only-jwt-secret-0123456789abcdef0123456789
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.3"
+          extensions: pdo_mysql, curl, mbstring
+          tools: composer:v2
+          coverage: none
+      - run: composer install --no-interaction --no-progress
+      - name: Load schema and seed data
+        run: for f in database/*.sql; do mysql -h 127.0.0.1 -uroot -proot_ci_pw taskmanager < "$f"; done
+      - run: vendor/bin/phpunit --testsuite unit
+      - name: Start API
+        run: php -S 127.0.0.1:8000 -t public public/index.php > /tmp/api.log 2>&1 &
+      - run: API_BASE_URL=http://127.0.0.1:8000 vendor/bin/phpunit --testsuite integration
+      - name: Priority suggestion baseline must not regress
+        run: php bin/eval-priority.php --min=60
+      - if: failure()
+        run: cat /tmp/api.log
+
+  frontend:
+    name: React app (audit, tests, build)
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm install -g npm@11.6.2
+      - run: npm ci --no-fund
+      - run: npm audit --audit-level=high
+      - run: npm test
+      - run: npm run build
+
+  node-service:
+    name: Node/Postgres variant
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: taskmanager
+          POSTGRES_USER: taskapp
+          POSTGRES_PASSWORD: taskapp_pw
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd="pg_isready -U taskapp -d taskmanager"
+          --health-interval=5s --health-timeout=5s --health-retries=20
+    defaults:
+      run:
+        working-directory: node-service
+    env:
+      DATABASE_URL: postgres://taskapp:taskapp_pw@127.0.0.1:5432/taskmanager
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: node-service/package-lock.json
+      - run: npm ci --no-fund
+      - run: npm audit --omit=dev --audit-level=high
+      - run: PGPASSWORD=taskapp_pw psql -h 127.0.0.1 -U taskapp -d taskmanager -f db/schema.sql
+      - run: npm test
+
+  docker:
+    name: Docker stack end-to-end
+    needs: [backend, frontend, node-service]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose up --build --detach --wait --wait-timeout 300
+      - name: Smoke test through nginx
+        run: |
+          curl -fsS http://localhost:8080/api/health
+          curl -fsS http://localhost:8080/ | grep -q '<div id="root">'
+          curl -fsS -X POST http://localhost:8080/api/auth/login \
+            -H 'Content-Type: application/json' \
+            -d '{"email":"user@example.com","password":"User@12345"}' | grep -q access_token
+      - if: failure()
+        run: docker compose logs
+      - if: always()
+        run: docker compose down -v
