@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
 # --- Stage 1: autoloader (and any runtime Composer packages) ---------------
-FROM composer:2.8 AS vendor
+FROM composer:2.11 AS vendor
 WORKDIR /app
 COPY composer.json composer.lock* ./
 # No runtime packages today; once composer.lock is committed, install them.
