@@ -5,14 +5,16 @@
   "description": "Task 5: GET /api/tasks re-implemented with Node.js/Express and PostgreSQL.",
   "type": "module",
   "main": "src/server.js",
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
     "test": "node --test"
   },
   "dependencies": {
-    "express": "4.21.2",
+    "express": "4.22.3",
     "jsonwebtoken": "9.0.2",
     "pg": "8.13.1"
   }

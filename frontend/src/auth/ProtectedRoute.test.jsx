@@ -6,7 +6,7 @@ import ProtectedRoute from './ProtectedRoute.jsx';
 function renderAt(path, auth) {
   return render(
     <AuthContext.Provider value={auth}>
-      <MemoryRouter initialEntries={[path]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <MemoryRouter initialEntries={[path]}>
         <Routes>
           <Route path="/login" element={<p>Login page</p>} />
           <Route path="/" element={<ProtectedRoute><p>Tasks page</p></ProtectedRoute>} />
