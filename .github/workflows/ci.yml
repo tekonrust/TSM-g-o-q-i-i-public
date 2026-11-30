@@ -36,7 +36,7 @@ jobs:
       DB_PASSWORD: taskapp_pw
       JWT_SECRET: ci-only-jwt-secret-0123456789abcdef0123456789
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: shivammathur/setup-php@v2
         with:
           php-version: "8.3"
@@ -62,7 +62,7 @@ jobs:
       run:
         working-directory: frontend
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -94,7 +94,7 @@ jobs:
     env:
       DATABASE_URL: postgres://taskapp:taskapp_pw@127.0.0.1:5432/taskmanager
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -110,7 +110,7 @@ jobs:
     needs: [backend, frontend, node-service]
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: docker compose up --build --detach --wait --wait-timeout 300
       - name: Smoke test through nginx
         run: |
