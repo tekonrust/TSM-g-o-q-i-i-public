@@ -528,6 +528,19 @@ textarea {
   gap: 0.75rem;
   margin-top: 0.5rem;
 }
+.suggest {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  margin: -0.25rem 0 1.25rem;
+}
+.suggest .button {
+  flex-shrink: 0;
+}
+.suggest-result {
+  font-size: var(--step--1);
+  padding-top: 0.5rem;
+}
 
 /* Team page --------------------------------------------------------------- */
 .table-wrap {

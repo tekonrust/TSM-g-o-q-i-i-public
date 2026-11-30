@@ -26,3 +26,7 @@ export const adminApi = {
   users: () => api('/admin/users'),
   auditLogs: (limit = 50) => api(`/admin/audit-logs${query({ limit })}`),
 };
+
+export const aiApi = {
+  suggestPriority: (task) => api('/ai/suggest-priority', { method: 'POST', body: task }),
+};
