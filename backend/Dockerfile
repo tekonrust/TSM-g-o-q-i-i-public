@@ -12,7 +12,7 @@ COPY src ./src
 RUN composer dump-autoload --no-dev --optimize --classmap-authoritative
 
 # --- Stage 2: runtime --------------------------------------------------------
-FROM php:8.3-apache
+FROM php:8.6-apache
 RUN docker-php-ext-install pdo_mysql \
  && a2enmod headers \
  && mv "$PHP_INI_DIR/php.ini-production" "$PHP_INI_DIR/php.ini"
