@@ -93,7 +93,9 @@ The same suites run in GitHub Actions on every push, followed by a full `docker 
 Not implemented: password reset (described in [`docs/SECURITY.md`](docs/SECURITY.md) as next steps).
 
 **Time spent:** 4 hours
-**Built with:** Claude (Anthropic) as an AI pair programmer. I directed the work, reviewed and tested every change, and can walk through any part of the code.
+
+**Built with:** Claude (Anthropic) as an AI pair programmer.
+
 
 ## Architecture
 
